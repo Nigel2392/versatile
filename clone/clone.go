@@ -50,19 +50,22 @@ func CopyT[TYP any, PTR any](ctx context.Context, dst *PTR, src TYP, opts ...fun
 //
 // Options can be provided to change the state and behaviour
 func Clone[T any](ctx context.Context, src any, opts ...func(*State)) (val T, err error) {
-	var (
-		rvSrc = versatile.ReflectValue(src)
-		rvDst = new(T)
-	)
+	var rvSrc = versatile.ReflectValue(src)
 
 	if rvSrc.Kind() == reflect.Invalid {
 		return val, ErrInvalid.Wrap("src is invalid")
 	}
 
-	_rvDst := (*T)(danger.Noescape(unsafe.Pointer(rvDst)))
+	var _rvDst *T
+	if k := reflect.TypeFor[T]().Kind(); k == reflect.Struct || k == reflect.Array {
+		_rvDst = new(T)
+	} else {
+		var rvDst T
+		_rvDst = (*T)(danger.Noescape(unsafe.Pointer(&rvDst)))
+	}
 	err = rcopy(ctx, reflect.ValueOf(_rvDst), rvSrc, opts)
 
-	return *rvDst, nil
+	return *_rvDst, err
 }
 
 // Copy value src into pointer dst

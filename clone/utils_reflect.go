@@ -12,21 +12,22 @@ type value struct {
 }
 
 func getCacheKey(v reflect.Value) uintptr {
+	op := *(*value)(unsafe.Pointer(&v))
+	var ptr uintptr
 	switch v.Kind() {
 	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Chan, reflect.UnsafePointer:
-		return v.Pointer()
+		ptr = v.Pointer()
 	default:
-		op := *(*value)(unsafe.Pointer(&v))
-		return uintptr(op.ptr)
+		ptr = uintptr(op.ptr)
 	}
+	return ptr ^ (uintptr(op.abiType) * 0x9e3779b97f4a7c15)
 }
 
 func newMapFromPtr(typ reflect.Type, ptr unsafe.Pointer) reflect.Value {
 	// creates a valid nil map.
 	v := reflect.New(typ)
-	v = v.Elem()
 	// cast with our cached *hmap pointer.
-	(*value)(unsafe.Pointer(&v)).ptr = ptr
+	*(*unsafe.Pointer)(v.UnsafePointer()) = ptr
 
-	return v
+	return v.Elem()
 }

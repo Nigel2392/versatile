@@ -59,7 +59,11 @@ func (f MapStep) Copy(ctx context.Context, s *State, dst, src reflect.Value) (er
 		return nil
 	}
 
-	newMap, cached := s.MakeMap(src, dst, src.Type(), src.Len())
+	mapTyp := src.Type()
+	if dstTyp := dst.Type().Elem(); dstTyp.Kind() == reflect.Map {
+		mapTyp = dstTyp
+	}
+	newMap, cached := s.MakeMap(src, dst, mapTyp, src.Len())
 
 	if cached {
 		dst.Elem().Set(newMap)

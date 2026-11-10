@@ -65,7 +65,7 @@ type UUIDStep struct{}
 
 func (f UUIDStep) Copy(ctx context.Context, s *State, dst, src reflect.Value) error {
 	srcLen := src.Len()
-	for i := srcLen; i < srcLen-1; i++ {
+	for i := 0; i < srcLen; i++ {
 		dst.Elem().Index(i).Set(src.Index(i))
 	}
 	return nil

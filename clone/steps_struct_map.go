@@ -86,7 +86,7 @@ func (f structToMapField) Copy(ctx context.Context, s *State, src reflect.Value)
 		return src, nil
 	}
 
-	dst, _ := s.New(src, reflect.Value{}, f.StructField.Type)
+	dst := reflect.New(f.StructField.Type)
 	err := f.step.Copy(ctx, s, dst, src)
-	return dst, err
+	return dst.Elem(), err
 }

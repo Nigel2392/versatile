@@ -203,9 +203,17 @@ func (s *State) MakeSlice(oldPtr reflect.Value, dstVal reflect.Value, newTyp ref
 		newTyp = oldPtr.Type()
 	}
 
+	canCache := oldPtr.Kind() != reflect.Slice || oldPtr.Cap() > 0
 	op := getCacheKey(oldPtr)
-	if v, ok := s.pointers[op]; ok {
-		return reflect.SliceAt(newTyp.Elem(), v, l), true
+	if canCache {
+		if v, ok := s.pointers[op]; ok {
+			return reflect.SliceAt(newTyp.Elem(), v, l), true
+		}
+	}
+
+	c := l
+	if oldPtr.Kind() == reflect.Slice && oldPtr.Cap() > c {
+		c = oldPtr.Cap()
 	}
 
 	if dstVal.Kind() == reflect.Pointer && !dstVal.IsNil() && dstVal.Type().Elem() == newTyp && (newTyp.Kind() == reflect.Array || newTyp.Kind() == reflect.Slice) {
@@ -214,10 +222,18 @@ func (s *State) MakeSlice(oldPtr reflect.Value, dstVal reflect.Value, newTyp ref
 		case reflect.Array:
 			s.pointers[op] = dstVal.UnsafePointer()
 		case reflect.Slice:
-			el.Grow(l - el.Len())
+			if el.IsNil() && c == 0 {
+				n = reflect.MakeSlice(newTyp, 0, 0)
+				return n, false
+			}
+			if c > el.Cap() {
+				el.Grow(c - el.Len())
+			}
 			el.SetLen(l)
-			el.SetCap(l)
-			s.pointers[op] = el.UnsafePointer()
+			el.SetCap(c)
+			if canCache && c > 0 {
+				s.pointers[op] = el.UnsafePointer()
+			}
 		}
 		return el, false
 	}
@@ -227,8 +243,10 @@ func (s *State) MakeSlice(oldPtr reflect.Value, dstVal reflect.Value, newTyp ref
 		s.pointers[op] = n.UnsafePointer()
 		n = n.Elem()
 	} else {
-		n = reflect.MakeSlice(newTyp, l, oldPtr.Cap())
-		s.pointers[op] = n.UnsafePointer()
+		n = reflect.MakeSlice(newTyp, l, c)
+		if canCache && c > 0 {
+			s.pointers[op] = n.UnsafePointer()
+		}
 	}
 
 	return n, false
@@ -367,7 +385,7 @@ func (s *State) stepCopy[CALLER Caller](ctx context.Context, step Step, dst, src
 		ctx = develop.AddLogIndent(ctx, 1)
 	}
 
-	if !s.Flags.Is(CF_NO_COPY_METHODS) {
+	if !s.Flags.Is(CF_NO_COPY_METHODS) && !(src.Kind() == reflect.Pointer && src.IsNil()) {
 		arg0, method, err := stepReg.MethodFor(src, _methodCCpyMethods, _checkCCpyMethod)
 		if err != nil {
 			if errors.Is(err, registry.ErrNotFound) {
@@ -394,7 +412,11 @@ func (s *State) stepCopy[CALLER Caller](ctx context.Context, step Step, dst, src
 		if numIn > 1 {
 			if argTyp := method.Type.In(1); argTyp == _ctxTyp || _ctxTyp.AssignableTo(argTyp) {
 				start++
-				argList[1] = reflect.ValueOf(ctx)
+				callCtx := ctx
+				if sCtx, ok := ctx.(*stateContext); ok {
+					callCtx = sCtx.Context
+				}
+				argList[1] = reflect.ValueOf(callCtx)
 			}
 		}
 
@@ -473,6 +495,7 @@ func (s *State) stepCopy[CALLER Caller](ctx context.Context, step Step, dst, src
 		}
 
 		out := method.Func.Call(argList)
+		clear(argList)
 		if len(out) == 0 {
 			return nil
 		}

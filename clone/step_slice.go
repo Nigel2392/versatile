@@ -39,6 +39,7 @@ func (f SliceStep) Copy(ctx context.Context, s *State, dst, src reflect.Value) e
 
 	newSlice, cached := s.MakeSlice(src, dst, dst.Type().Elem(), srcLen)
 	if cached {
+		newSlice = newSlice.Convert(dst.Elem().Type())
 		dst.Elem().Set(newSlice)
 		return nil
 	}

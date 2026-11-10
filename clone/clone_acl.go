@@ -286,7 +286,14 @@ checkValue:
 			vt := v.Type()
 
 			if v, ok := a.knownTypes[vt]; ok {
-				return v
+				if v == _false {
+					a.knownTypes[typ] = _false
+					a.knownTypes[orig] = _false
+					return _false
+				}
+				if v == _true {
+					continue
+				}
 			}
 
 			flag := a._allowsCloneValue(ctx, vt, v, fL)
@@ -298,6 +305,7 @@ checkValue:
 				return _false
 			}
 		}
+		allowFlag = _true
 
 	default:
 		allowFlag = _true
