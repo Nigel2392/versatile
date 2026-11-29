@@ -14,9 +14,10 @@ import (
 // Create one with [Registry].
 // Its methods can be used concurrently on separate objects.
 type MethodRegistry[F any] struct {
-	// Resolve names and explicit preferences during registration.
-	names     func(reflect.Type) []string
-	preferred map[methodKey]struct{}
+	// Apply discovery rules during registration so invocation can use the resulting plan directly.
+	names      func(reflect.Type) []string
+	preferred  map[methodKey]struct{}
+	onlyDirect bool
 
 	// Keep caller inputs separate from hook parameters because the registry supplies some hook parameters directly from the object.
 	inputs    []argument
@@ -222,10 +223,16 @@ func (r *MethodRegistry[F]) scan(p *plan, ancestors []reflect.Type, prefix []int
 	owner := ancestors[len(ancestors)-1]
 	for i := range owner.NumField() {
 		field := owner.Field(i)
-		typ := indirectType(field.Type)
+
+		// Check the field before dereferencing so a deeper tag cannot open an untagged pointer boundary.
+		tag := field.Tag.Get("embedder")
+		if tag == "-" || (r.onlyDirect && field.Type.Kind() == reflect.Pointer && tag != "initptr") {
+			continue
+		}
 
 		// Check the current path for cycles so sibling fields can share a type.
-		if typ == nil || typ.Kind() == reflect.Interface || field.Tag.Get("embedder") == "-" || slices.Contains(ancestors, typ) {
+		typ := indirectType(field.Type)
+		if typ == nil || typ.Kind() == reflect.Interface || slices.Contains(ancestors, typ) {
 			continue
 		}
 

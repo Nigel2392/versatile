@@ -34,11 +34,12 @@ type argument struct {
 	index    int // Caller argument index or distance to an ancestor.
 }
 
-// Option configures method lookup or a parameter in the hook signature.
+// Option configures field discovery, method lookup, or a parameter in the hook signature.
 type Option struct {
-	names  func(reflect.Type) []string
-	arg    argument
-	prefer methodKey
+	names      func(reflect.Type) []string
+	arg        argument
+	prefer     methodKey
+	onlyDirect *bool
 }
 
 // A methodKey distinguishes a preferred hook by its dereferenced field type.
@@ -68,6 +69,13 @@ func NamesFunc(names func(reflect.Type) []string) Option {
 	// Save the callback for discovery.
 	// Register runs it under the write lock, and the resulting plan caches its selection.
 	return Option{names: names}
+}
+
+// OnlyDirectEmbedders skips pointer fields and their descendants when enabled.
+// A field tagged embedder:"initptr" permits traversal through that field only.
+// Passing false restores the default pointer traversal.
+func OnlyDirectEmbedders(enabled bool) Option {
+	return Option{onlyDirect: &enabled}
 }
 
 // PreferMethod selects the method on T even if an anonymous field exposes the same signature.
@@ -163,6 +171,7 @@ func EmbedValue(optional bool, source EmbedSource) Option {
 // Use one [Names] or [NamesFunc] option to select hooks.
 // The remaining options describe hook parameters in order.
 // Each input of F must have a corresponding [Arg] or [ContextArg] option, and [EmbedValue] options supply additional parameters.
+// [OnlyDirectEmbedders] controls which pointer fields discovery follows.
 // [PreferMethod] options can select outer methods that override embedded hooks.
 // Hooks return the data results of F in order.
 // A final error result of F represents status.
@@ -186,6 +195,12 @@ func Registry[F any](options ...Option) *MethodRegistry[F] {
 	}
 
 	for _, option := range options {
+		// Keep traversal policy separate from hook parameters because it applies to every field visited during registration.
+		if option.onlyDirect != nil {
+			r.onlyDirect = *option.onlyDirect
+			continue
+		}
+
 		// Keep a single resolver so hook name priority is explicit.
 		if option.names != nil {
 			if r.names != nil {
