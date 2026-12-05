@@ -58,18 +58,8 @@ func (r *MethodRegistry[F]) makeFunc(obj any, collected *plan, index int) F {
 			usesContext = hooks[0].usesContext
 		}
 
-		// Prepare the same caller values as Call so context injection, nil handling, and validation share a single invocation path.
-		var small [8]any
-		input := small[:0]
-		if len(args) > cap(input) {
-			input = make([]any, 0, len(args))
-		}
-		for _, arg := range args {
-			input = append(input, arg.Interface())
-		}
-
 		// Return the typed results of F and add error paths only for the aggregate function, which can fail in any of its hooks.
-		data, err := r.invoke(hooks, usesContext, obj, input, collected == nil)
+		data, err := r.invoke(hooks, usesContext, obj, args, collected == nil)
 		return r.formatResults(data, err)
 	}).Interface().(F)
 }

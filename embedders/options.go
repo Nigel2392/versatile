@@ -177,9 +177,19 @@ func EmbedValue(optional bool, source EmbedSource) Option {
 // A final error result of F represents status.
 // Each hook may return an additional error as status.
 func Registry[F any](options ...Option) *MethodRegistry[F] {
+	return newRegistry[F](reflect.TypeFor[F](), options)
+}
+
+// ReflectRegistry creates a registry from a function type determined at runtime.
+// The signature and options follow the same rules as [Registry].
+// Func and Collect return functions of the configured type as any values.
+func ReflectRegistry(signature reflect.Type, options ...Option) *MethodRegistry[any] {
+	return newRegistry[any](signature, options)
+}
+
+func newRegistry[F any](signature reflect.Type, options []Option) *MethodRegistry[F] {
 	// Bound functions use reflection and fixed positional argument bindings.
-	signature := reflect.TypeFor[F]()
-	if signature.Kind() != reflect.Func || signature.IsVariadic() {
+	if signature == nil || signature.Kind() != reflect.Func || signature.IsVariadic() {
 		panic("embedders: registry signature must be a non-variadic function")
 	}
 

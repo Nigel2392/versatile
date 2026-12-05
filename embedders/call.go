@@ -37,23 +37,47 @@ func RootContext(ctx context.Context) *RootValueContext {
 // A cache miss skips argument preparation.
 // A hit uses reflection per hook.
 func (r *MethodRegistry[F]) Call(obj any, args ...any) error {
-	// Check arity even on cache misses because optional parameters apply to hook signatures, while callers supply every input of F.
-	if len(args) != len(r.inputs) {
-		return fmt.Errorf("embedders: got %d caller arguments, want %d", len(args), len(r.inputs))
-	}
-
-	// Look up the plan before preparing arguments so the no-hook path returns without allocating or walking any fields.
-	p := r.planFor(obj)
+	p, err := r.callPlan(obj, len(args))
 	if p == nil {
-		return nil
+		return err
 	}
 
-	// Discard data here because the aggregate Call API reports status only.
-	_, err := r.invoke(p.hooks, p.usesContext, obj, args, true)
+	// Reflect ordinary arguments only once a hook plan is available.
+	var small [8]reflect.Value
+	values := small[:0]
+	if len(args) > cap(values) {
+		values = make([]reflect.Value, 0, len(args))
+	}
+	for _, arg := range args {
+		values = append(values, reflect.ValueOf(arg))
+	}
+
+	_, err = r.invoke(p.hooks, p.usesContext, obj, values, true)
 	return err
 }
 
-func (r *MethodRegistry[F]) invoke(hooks []hook, usesContext bool, obj any, args []any, wrapError bool) ([]reflect.Value, error) {
+// ReflectCall runs the same hooks as [MethodRegistry.Call] using reflected arguments.
+// An invalid reflect.Value represents nil, and valid values must be readable.
+// The supplied argument slice is left untouched.
+func (r *MethodRegistry[F]) ReflectCall(obj any, args []reflect.Value) error {
+	p, err := r.callPlan(obj, len(args))
+	if p == nil {
+		return err
+	}
+
+	_, err = r.invoke(p.hooks, p.usesContext, obj, args, true)
+	return err
+}
+
+func (r *MethodRegistry[F]) callPlan(obj any, count int) (*plan, error) {
+	// Check arity even on a cache miss because callers supply all inputs of the configured signature.
+	if count != len(r.inputs) {
+		return nil, fmt.Errorf("embedders: got %d caller arguments, want %d", count, len(r.inputs))
+	}
+	return r.planFor(obj), nil
+}
+
+func (r *MethodRegistry[F]) invoke(hooks []hook, usesContext bool, obj any, args []reflect.Value, wrapError bool) ([]reflect.Value, error) {
 	// Require a live, writable root so receiver pointers refer to the caller's model and allocations stay within its fields.
 	object := objectValue(obj)
 	root := indirect(object, false)
@@ -75,11 +99,18 @@ func (r *MethodRegistry[F]) invoke(hooks []hook, usesContext bool, obj any, args
 	}
 
 	// Validate every caller input before invoking hooks so a bad later argument leaves the model untouched.
-	for i, arg := range args {
+	for i, value := range args {
 		source := r.inputs[i]
+		if value.IsValid() && !value.CanInterface() {
+			return nil, fmt.Errorf("embedders: argument %d of type %v is not readable", i+1, value.Type())
+		}
 
 		// Context arguments carry the root and preserve the caller's cancellation, deadline, and values.
 		if source.kind == contextArg {
+			var arg any
+			if value.IsValid() {
+				arg = value.Interface()
+			}
 			ctx, ok := arg.(context.Context)
 			if !ok && arg != nil {
 				return nil, fmt.Errorf("embedders: argument %d has type %T, want %v", i+1, arg, source.typ)
@@ -97,12 +128,13 @@ func (r *MethodRegistry[F]) invoke(hooks []hook, usesContext bool, obj any, args
 		}
 
 		// Turn an untyped nil into the declared nil value for reflect.Call.
-		value := reflect.ValueOf(arg)
 		switch {
 		case !value.IsValid() && nilable(source.typ):
 			value = reflect.Zero(source.typ)
-		case !value.IsValid() || !value.Type().AssignableTo(source.typ):
-			return nil, fmt.Errorf("embedders: argument %d has type %T, want %v", i+1, arg, source.typ)
+		case !value.IsValid():
+			return nil, fmt.Errorf("embedders: argument %d has type <nil>, want %v", i+1, source.typ)
+		case !value.Type().AssignableTo(source.typ):
+			return nil, fmt.Errorf("embedders: argument %d has type %v, want %v", i+1, value.Type(), source.typ)
 		}
 		input = append(input, value)
 	}
