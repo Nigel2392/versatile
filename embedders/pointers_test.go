@@ -34,7 +34,7 @@ type branchPointer *pointerBranch
 
 type pointerModel struct {
 	prefix string
-	branch *branchPointer
+	branch *branchPointer `embedder:"initptr"`
 }
 
 type modelPointer *pointerModel

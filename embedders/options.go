@@ -71,9 +71,10 @@ func NamesFunc(names func(reflect.Type) []string) Option {
 	return Option{names: names}
 }
 
-// OnlyDirectEmbedders skips pointer fields and their descendants when enabled.
-// A field tagged embedder:"initptr" permits traversal through that field only.
-// Passing false restores the default pointer traversal.
+// OnlyDirectEmbedders skips all pointer fields and their descendants unless tagged embedder:"initptr",
+// even when the pointed-to type itself has a matching hook.
+// When disabled (the default), pointer fields are followed only when their dereferenced type itself
+// has a matching hook or the field is tagged embedder:"initptr".
 func OnlyDirectEmbedders(enabled bool) Option {
 	return Option{onlyDirect: &enabled}
 }

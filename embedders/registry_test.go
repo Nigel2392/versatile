@@ -134,7 +134,7 @@ type ancestorBranch struct {
 }
 
 type ancestorRoot struct {
-	branch *ancestorBranch
+	branch *ancestorBranch `embedder:"initptr"`
 }
 
 func TestRegistryRequiredAncestorAndCallerArguments(t *testing.T) {

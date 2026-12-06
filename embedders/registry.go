@@ -69,7 +69,9 @@ type binding struct {
 
 // Register discovers hooks on the fields of obj's struct type.
 // A typed nil pointer, a [reflect.Type], or a [reflect.Value] can also identify the type.
-// Registration traverses named and anonymous fields and skips fields tagged embedder:"-".
+// Registration traverses value fields (keeping them only if they have or contain hooks) and pointer fields whose
+// dereferenced type itself has a matching hook or that are tagged embedder:"initptr".
+// It skips fields tagged embedder:"-" and untagged non-embedder pointer fields.
 // Repeated registrations of a type reuse the original result.
 // Publishing a new lookup key copies the current cache.
 func (r *MethodRegistry[F]) Register(obj any) {
@@ -226,7 +228,8 @@ func (r *MethodRegistry[F]) scan(p *plan, ancestors []reflect.Type, prefix []int
 
 		// Check the field before dereferencing so a deeper tag cannot open an untagged pointer boundary.
 		tag := field.Tag.Get("embedder")
-		if tag == "-" || (r.onlyDirect && field.Type.Kind() == reflect.Pointer && tag != "initptr") {
+		isPtr := field.Type.Kind() == reflect.Pointer
+		if tag == "-" || (r.onlyDirect && isPtr && tag != "initptr") {
 			continue
 		}
 
@@ -243,9 +246,15 @@ func (r *MethodRegistry[F]) scan(p *plan, ancestors []reflect.Type, prefix []int
 			name = parentName + "." + name
 		}
 
-		// Append the hook to the private plan before descending so it can prepare nested fields when invoked.
+		// Skip untagged pointer fields whose dereferenced type itself has no matching hook.
+		// Non-pointer structs and initptr-tagged pointers remain traversable to check inner fields,
+		// and are rolled back from Walk if no inner hooks are discovered.
 		start := len(p.hooks)
-		if h, ok := r.findHook(typ, ancestors); ok {
+		h, hasHook := r.findHook(typ, ancestors)
+		if isPtr && !hasHook && tag != "initptr" {
+			continue
+		}
+		if hasHook {
 			h.field, h.path, h.name = field, path, name
 			p.hooks = append(p.hooks, h)
 			p.usesContext = p.usesContext || h.usesContext

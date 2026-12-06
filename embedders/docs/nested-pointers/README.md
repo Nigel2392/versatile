@@ -3,7 +3,10 @@
 Initialize a shipment route that starts out nil. A pointer receiver updates the
 live route, then a value receiver reads it and updates its own copy. The same
 `Ascend[any](1)` setting supplies `*Route` or `Route` according to the hook's
-parameter type. `RootContext` gives the outer `*Shipment`.
+parameter type. `RootContext` gives the outer `*Shipment`. Because `Route` has
+no `Prepare` hook itself, `Shipment.Route` uses `embedder:"initptr"` to opt into
+traversal, whereas `Route.Carrier` needs no tag because `Carrier` defines
+`Prepare`.
 
 ```go
 package main
@@ -18,7 +21,7 @@ import (
 
 type Shipment struct {
 	Reference string
-	Route     *Route
+	Route     *Route `embedder:"initptr"`
 }
 
 type Route struct {
@@ -76,8 +79,9 @@ after true 0
 
 `T` and `*T` share a cached plan. Register the exact root type for `**T` or
 a defined pointer type. Invocation follows a non-nil root and allocates nil
-pointers inside its hook paths. `Count` includes nil paths and `Embedders[T]`
-returns the matching fields currently present.
+pointers on discovered hook paths (`Route` via `embedder:"initptr"`, and
+`Carrier` because `Carrier` itself defines `Prepare`). `Count` includes nil
+paths and `Embedders[T]` returns the matching fields currently present.
 
 ```mermaid
 flowchart TD

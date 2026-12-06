@@ -28,7 +28,7 @@ type checkBranch struct {
 
 type checkModel struct {
 	first  checkedField
-	branch *checkBranch
+	branch *checkBranch `embedder:"initptr"`
 	last   *checkedField
 }
 
