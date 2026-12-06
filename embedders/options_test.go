@@ -259,7 +259,7 @@ type inspectedParent struct {
 func (*inspectedParent) MarkParent() {}
 
 type inspectedRoot struct {
-	parent *inspectedParent `embedder:"initptr"`
+	parent *inspectedParent
 }
 
 func TestOptionsAncestorSources(t *testing.T) {

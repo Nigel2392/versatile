@@ -1,6 +1,7 @@
 package embedders
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"reflect"
@@ -8,6 +9,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"unsafe"
+
+	"github.com/Nigel2392/versatile/acl"
 )
 
 // MethodRegistry caches the hooks of each registered struct type.
@@ -18,6 +21,7 @@ type MethodRegistry[F any] struct {
 	names      func(reflect.Type) []string
 	preferred  map[methodKey]struct{}
 	onlyDirect bool
+	acl        acl.AllowList
 
 	// Keep caller inputs separate from hook parameters because the registry supplies some hook parameters directly from the object.
 	inputs    []argument
@@ -69,9 +73,9 @@ type binding struct {
 
 // Register discovers hooks on the fields of obj's struct type.
 // A typed nil pointer, a [reflect.Type], or a [reflect.Value] can also identify the type.
-// Registration traverses value fields (keeping them only if they have or contain hooks) and pointer fields whose
-// dereferenced type itself has a matching hook or that are tagged embedder:"initptr".
-// It skips fields tagged embedder:"-" and untagged non-embedder pointer fields.
+// Registration traverses named and anonymous fields, skips fields tagged embedder:"-"
+// and types disallowed by the registry's [ACL] (default [OK]), and stops subfield
+// traversal at types implementing [Boundary].
 // Repeated registrations of a type reuse the original result.
 // Publishing a new lookup key copies the current cache.
 func (r *MethodRegistry[F]) Register(obj any) {
@@ -228,14 +232,18 @@ func (r *MethodRegistry[F]) scan(p *plan, ancestors []reflect.Type, prefix []int
 
 		// Check the field before dereferencing so a deeper tag cannot open an untagged pointer boundary.
 		tag := field.Tag.Get("embedder")
-		isPtr := field.Type.Kind() == reflect.Pointer
-		if tag == "-" || (r.onlyDirect && isPtr && tag != "initptr") {
+		if tag == "-" || (r.onlyDirect && field.Type.Kind() == reflect.Pointer && tag != "initptr") {
 			continue
 		}
 
 		// Check the current path for cycles so sibling fields can share a type.
 		typ := indirectType(field.Type)
 		if typ == nil || typ.Kind() == reflect.Interface || slices.Contains(ancestors, typ) {
+			continue
+		}
+
+		// Skip field types disallowed by the ACL before matching hooks or descending into subfields.
+		if !r.acl.TypeShallow(context.Background(), field.Type) {
 			continue
 		}
 
@@ -246,15 +254,9 @@ func (r *MethodRegistry[F]) scan(p *plan, ancestors []reflect.Type, prefix []int
 			name = parentName + "." + name
 		}
 
-		// Skip untagged pointer fields whose dereferenced type itself has no matching hook.
-		// Non-pointer structs and initptr-tagged pointers remain traversable to check inner fields,
-		// and are rolled back from Walk if no inner hooks are discovered.
+		// Append the hook to the private plan before descending so it can prepare nested fields when invoked.
 		start := len(p.hooks)
-		h, hasHook := r.findHook(typ, ancestors)
-		if isPtr && !hasHook && tag != "initptr" {
-			continue
-		}
-		if hasHook {
+		if h, ok := r.findHook(typ, ancestors); ok {
 			h.field, h.path, h.name = field, path, name
 			p.hooks = append(p.hooks, h)
 			p.usesContext = p.usesContext || h.usesContext
@@ -264,7 +266,7 @@ func (r *MethodRegistry[F]) scan(p *plan, ancestors []reflect.Type, prefix []int
 		walkIndex := len(p.walk)
 		field.Index = path
 		p.walk = append(p.walk, field)
-		if typ.Kind() == reflect.Struct {
+		if typ.Kind() == reflect.Struct && !isBoundaryType(typ) {
 			r.scan(p, append(ancestors, typ), path, name)
 		}
 
@@ -273,6 +275,11 @@ func (r *MethodRegistry[F]) scan(p *plan, ancestors []reflect.Type, prefix []int
 			p.walk = p.walk[:walkIndex]
 		}
 	}
+}
+
+func isBoundaryType(typ reflect.Type) bool {
+	return typ.Implements(boundaryType) ||
+		(typ.Kind() != reflect.Pointer && reflect.PointerTo(typ).Implements(boundaryType))
 }
 
 func (r *MethodRegistry[F]) findHook(typ reflect.Type, ancestors []reflect.Type) (hook, bool) {

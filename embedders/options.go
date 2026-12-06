@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+
+	"github.com/Nigel2392/versatile/acl"
 )
 
 // Cache the reflected types used by argument injection and result matching.
@@ -13,6 +15,7 @@ var (
 	errorType        = reflect.TypeFor[error]()
 	reflectValueType = reflect.TypeFor[reflect.Value]()
 	structFieldType  = reflect.TypeFor[reflect.StructField]()
+	boundaryType     = reflect.TypeFor[Boundary]()
 )
 
 // An argKind selects how invocation obtains a hook argument.
@@ -40,6 +43,7 @@ type Option struct {
 	arg        argument
 	prefer     methodKey
 	onlyDirect *bool
+	acl        *acl.AllowList
 }
 
 // A methodKey distinguishes a preferred hook by its dereferenced field type.
@@ -71,12 +75,17 @@ func NamesFunc(names func(reflect.Type) []string) Option {
 	return Option{names: names}
 }
 
-// OnlyDirectEmbedders skips all pointer fields and their descendants unless tagged embedder:"initptr",
-// even when the pointed-to type itself has a matching hook.
-// When disabled (the default), pointer fields are followed only when their dereferenced type itself
-// has a matching hook or the field is tagged embedder:"initptr".
+// OnlyDirectEmbedders skips pointer fields and their descendants when enabled.
+// A field tagged embedder:"initptr" permits traversal through that field only.
+// Passing false restores the default pointer traversal.
 func OnlyDirectEmbedders(enabled bool) Option {
 	return Option{onlyDirect: &enabled}
+}
+
+// ACL overrides the allowlist used during discovery to skip disallowed field types.
+// By default, registries use [OK].
+func ACL(list acl.AllowList) Option {
+	return Option{acl: &list}
 }
 
 // PreferMethod selects the method on T even if an anonymous field exposes the same signature.
@@ -198,6 +207,7 @@ func newRegistry[F any](signature reflect.Type, options []Option) *MethodRegistr
 	// A final error is status and the remaining results are data positions that every selected hook must supply.
 	r := &MethodRegistry[F]{
 		signature:   signature,
+		acl:         OK,
 		zeroResults: make([]reflect.Value, signature.NumOut()),
 		hasStatus:   signature.NumOut() > 0 && signature.Out(signature.NumOut()-1) == errorType,
 	}
@@ -209,6 +219,10 @@ func newRegistry[F any](signature reflect.Type, options []Option) *MethodRegistr
 		// Keep traversal policy separate from hook parameters because it applies to every field visited during registration.
 		if option.onlyDirect != nil {
 			r.onlyDirect = *option.onlyDirect
+			continue
+		}
+		if option.acl != nil {
+			r.acl = *option.acl
 			continue
 		}
 
