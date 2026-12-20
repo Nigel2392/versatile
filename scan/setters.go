@@ -804,6 +804,16 @@ func rScan(dstPtr, srcV reflect.Value, src any, flags ScanFlag) (wasSet bool, er
 
 			}
 		}
+	case reflect.Pointer:
+		target := _dstElemVal
+		if target.IsNil() {
+			target = reflect.New(_dstElemVal.Type().Elem())
+		}
+		wasSet, err = rScan(target, srcV, src, flags&^fromScan)
+		if wasSet && err == nil && _dstElemVal.IsNil() {
+			_dstElemVal.Set(target)
+		}
+		return wasSet, err
 	case reflect.Interface:
 		if _dstElemVal.Type().NumMethod() == 0 {
 			*(*any)(ptr) = src

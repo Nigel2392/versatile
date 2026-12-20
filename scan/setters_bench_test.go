@@ -341,3 +341,56 @@ func BenchmarkScans(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkScanPointers(b *testing.B) {
+	b.Run("Scan/nilPtr_string_from_bytes", func(b *testing.B) {
+		src := []byte("hello")
+		for b.Loop() {
+			var dst *string
+			ok, err := Scan(&dst, src, BENCH_FLAGS)
+			if !ok || err != nil {
+				b.Fatalf("ok=%v err=%v", ok, err)
+			}
+		}
+	})
+	b.Run("Scan/preallocPtr_string_from_bytes", func(b *testing.B) {
+		src := []byte("hello")
+		dst := new(string)
+		for b.Loop() {
+			ok, err := Scan(&dst, src, BENCH_FLAGS)
+			if !ok || err != nil {
+				b.Fatalf("ok=%v err=%v", ok, err)
+			}
+		}
+	})
+	b.Run("Scan/preallocPtr_int_from_int64", func(b *testing.B) {
+		dst := new(int)
+		for b.Loop() {
+			ok, err := Scan(&dst, int64(42), BENCH_FLAGS)
+			if !ok || err != nil {
+				b.Fatalf("ok=%v err=%v", ok, err)
+			}
+		}
+	})
+	b.Run("RScan/preallocPtr_string_from_bytes", func(b *testing.B) {
+		src := []byte("hello")
+		dst := new(string)
+		dstV := reflect.ValueOf(&dst)
+		for b.Loop() {
+			ok, err := RScan(dstV, src, BENCH_FLAGS)
+			if !ok || err != nil {
+				b.Fatalf("ok=%v err=%v", ok, err)
+			}
+		}
+	})
+	b.Run("RScan/preallocPtr_int_from_int64", func(b *testing.B) {
+		dst := new(int)
+		dstV := reflect.ValueOf(&dst)
+		for b.Loop() {
+			ok, err := RScan(dstV, int64(42), BENCH_FLAGS)
+			if !ok || err != nil {
+				b.Fatalf("ok=%v err=%v", ok, err)
+			}
+		}
+	})
+}

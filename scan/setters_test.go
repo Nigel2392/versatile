@@ -271,3 +271,40 @@ func TestRScan_SpecialCases(t *testing.T) {
 		t.Errorf("RScan convertible type failed")
 	}
 }
+
+func TestScan_PointerDestinations(t *testing.T) {
+	// []byte -> *string (MySQL TEXT/VARCHAR into nullable *string field)
+	var strPtr *string
+	ok, err := Scan(&strPtr, []byte("hello"), SF_DEFAULT)
+	if !ok || err != nil || strPtr == nil || *strPtr != "hello" {
+		t.Fatalf("Scan(**string, []byte) = (ok=%v, err=%v, val=%v), want \"hello\"", ok, err, strPtr)
+	}
+
+	// nil -> *string resets pointer to nil
+	ok, err = Scan(&strPtr, nil, SF_DEFAULT)
+	if !ok || err != nil || strPtr != nil {
+		t.Fatalf("Scan(**string, nil) = (ok=%v, err=%v, val=%v), want nil", ok, err, strPtr)
+	}
+
+	// Pre-allocated *string via RScan (matches attrs.FieldDef.Scan)
+	prealloc := new(string)
+	ok, err = RScan(reflect.ValueOf(&prealloc), []byte("world"), SF_CONVS)
+	if !ok || err != nil || prealloc == nil || *prealloc != "world" {
+		t.Fatalf("RScan(**string, []byte) = (ok=%v, err=%v, val=%v), want \"world\"", ok, err, prealloc)
+	}
+
+	// int64 -> *int
+	var intPtr *int
+	ok, err = Scan(&intPtr, int64(99), SF_DEFAULT)
+	if !ok || err != nil || intPtr == nil || *intPtr != 99 {
+		t.Fatalf("Scan(**int, int64) = (ok=%v, err=%v, val=%v), want 99", ok, err, intPtr)
+	}
+
+	// Non-matching pointer (e.g. FK struct pointer with int64 PK) must return ok=false without allocating.
+	type dummyModel struct{ ID int64 }
+	var modelPtr *dummyModel
+	ok, err = Scan(&modelPtr, int64(7), SF_DEFAULT)
+	if ok || err != nil || modelPtr != nil {
+		t.Fatalf("Scan(**dummyModel, int64) = (ok=%v, err=%v, val=%v), want (false, nil, nil)", ok, err, modelPtr)
+	}
+}
