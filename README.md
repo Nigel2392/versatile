@@ -11,6 +11,8 @@ Versatile is a Go library providing flexible type conversion, comparison, and re
 - **Function Casting (`func.go`)**: Safely cast functions and methods from one signature to another, automatically resolving argument types, dropping extraneous returns, and injecting parameters like `context.Context` and pre-bound arguments.
 - **Dynamic Setters (`setters.go`)**: Reflectively assign and convert values from diverse source types into destination pointers, with support for SQL scanners, standard `driver.Valuer`, string parsing, and complex types.
 - **Reflection Utilities (`django_reflect.go`)**: Deep zero-value checking and safe reflection-based type conversions.
+- **Type & Value Allowlists ([`acl`](acl/README.md))**: Concurrency-safe allowlists for blocking non-copyable types (such as `sync.Mutex` and `sync.WaitGroup`) and custom types, interfaces, kinds, or packages across reflection walkers.
+- **Embedded Hook Registries ([`embedders`](embedders/README.md))**: Discover and invoke lifecycle or behavioral methods on embedded and nested struct fields with cached hook plans, `ACL` filtering, and `Boundary` controls.
 
 ## Usage Examples
 

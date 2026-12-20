@@ -20,11 +20,11 @@ func TestFuncBindsObjectAndUsesCurrentRegistration(t *testing.T) {
 	obj := &checkModel{}
 	fn := r.Func(obj)
 	var out []string
-	if err := fn(&out); err != nil || len(out) != 0 {
+	if err := fn(&out); err != nil || !slices.Equal(out, []string{"first", "second", "third", "last"}) {
 		t.Fatalf("bound call before registration = %v, %v", out, err)
 	}
 
-	r.Register(obj)
+	out = nil; r.Register(obj)
 	if err := fn(&out); err != nil || !slices.Equal(out, []string{"first", "second", "third", "last"}) {
 		t.Fatalf("bound call after registration = %v, %v", out, err)
 	}

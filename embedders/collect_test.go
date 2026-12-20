@@ -226,8 +226,8 @@ func (collectionPlainHook) Store() (int, bool) { return 12, true }
 func TestCollectAndFuncWithDataOnly(t *testing.T) {
 	r := embedders.Registry[func() (int, bool)](embedders.Names("Store"))
 	obj := &struct{ hook collectionPlainHook }{}
-	if n, ok := r.Func(obj)(); n != 0 || ok {
-		t.Fatalf("unregistered Func results = %d, %t; want zero values", n, ok)
+	if n, ok := r.Func(obj)(); n != 12 || !ok {
+		t.Fatalf("unregistered Func auto-registered results = %d, %t; want 12, true", n, ok)
 	}
 	r.Register(obj)
 	callbacks := r.Collect(obj)

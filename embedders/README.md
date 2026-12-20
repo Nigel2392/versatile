@@ -41,12 +41,13 @@ Each guide includes a runnable Go example and a flowchart.
 - [Initialize nested pointer fields](docs/nested-pointers/README.md) and see which object the pointer receiver, value receiver, and context each get.
 - [Run dependent hooks in a chosen order](docs/dependent-hooks/README.md) with `Collect`, typed results, and errors from individual hooks.
 - [Prepare a search index before saving a catalog](docs/lifecycle-hooks/README.md) with the `embedder` adapter and two lifecycle phases.
+- [Exclude fields with ACL, Boundary, and struct tags](docs/exclusions-and-acl/README.md) to block non-embedder types, protect internal pointers, and stop subfield traversal.
 
 ## Defaults to know
 
 - `Register(T{})` covers `T` and `*T`. Invoke on a non-nil pointer or an addressable `reflect.Value`. Invocation allocates nil pointers on hook paths.
 - `OnlyDirectEmbedders(true)` follows value fields and pointer fields tagged `embedder:"initptr"`. Each pointer field opts in independently, so tagging `Category.TreeNode` still keeps an untagged `Product.Category` relationship outside the plan.
-- Fields tagged `embedder:"-"` and types disallowed by the registry's `ACL` (default `embedders.OK`, blocking `sync` primitives) are skipped during discovery. Types implementing `Boundary` (`EmbedderBoundary()`) still run their own matching hook while keeping their subfields out of the plan.
+- Fields tagged `embedder:"-"` and types disallowed by the registry's [`ACL`](../acl/README.md) (default `embedders.OK`, blocking `sync` primitives) are skipped during discovery. Types implementing `Boundary` (`EmbedderBoundary()`) still run their own matching hook while keeping their subfields out of the plan.
 - `Call` visits fields in declaration order, with outer hooks before nested hooks. It stops at the first error and adds the field path. `Func` also returns the last invoked hook's data. `Collect` returns separate typed functions that preserve each hook's data and original error.
 - If an anonymous field exposes the same hook signature as its containing field, discovery follows the anonymous field. Use `PreferMethod[T]("Name")` to also consider the method on `T`. This uses Go method sets and works in stripped builds.
 
